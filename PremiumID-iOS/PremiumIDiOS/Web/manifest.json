@@ -1,0 +1,77 @@
+{
+  "manifest_version": 3,
+  "name": "PREMIUM ID",
+  "version": "15.1",
+  "description": "Acceso gratuito a cuentas premium",
+  "permissions": [
+    "cookies",
+    "activeTab",
+    "scripting",
+    "storage",
+    "windows",
+    "clipboardRead",
+    "declarativeNetRequest",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://*.netflix.com/*",
+    "*://*.crunchyroll.com/*",
+    "*://*.primevideo.com/*",
+    "*://*.amazon.com/*",
+    "*://*.paramountplus.com/*",
+    "*://*.viki.com/*",
+    "*://*.atresplayer.com/*",
+    "*://*.hbomax.com/*",
+    "*://*.max.com/*",
+    "*://*.hbo.com/*",
+    "*://*.apple.com/*",
+    "*://*.tv.apple.com/*",
+    "*://*.hidive.com/*",
+    "*://*.disneyplus.com/*",
+    "https://ios.prod.ftl.netflix.com/*",
+    "https://global.edge.bamgrid.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.netflix.com/*",
+        "*://*.crunchyroll.com/*",
+        "*://*.primevideo.com/*",
+        "*://*.amazon.com/*",
+        "*://*.paramountplus.com/*",
+        "*://*.viki.com/*",
+        "*://*.atresplayer.com/*",
+        "*://*.hbomax.com/*",
+        "*://*.max.com/*",
+        "*://*.hbo.com/*",
+        "*://*.apple.com/*",
+        "*://*.tv.apple.com/*",
+        "*://*.hidive.com/*",
+        "*://*.disneyplus.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["*://*.netflix.com/*"],
+      "js": ["bypass-core.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

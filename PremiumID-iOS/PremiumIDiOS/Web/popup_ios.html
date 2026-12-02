@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PREMIUM ID</title>
+<link rel="stylesheet" href="popup.css">
+<style>
+body{width:100%;min-height:100vh;overflow:auto}.premium-container{width:100%;max-width:420px;margin:0 auto}
+.hidden{display:none!important}
+.netflix-panel{margin:12px 14px;padding:12px;border:1px solid #333;border-radius:12px;background:#15151f}
+.netflix-panel h3{margin:0 0 8px;font-size:14px;color:#e50914}
+.nf-status{font-size:12px;color:#b8a87a;margin-bottom:8px;min-height:16px}
+.nf-status.err{color:#ff5252}.nf-status.ok{color:#4caf50}
+.nf-row{display:flex;align-items:center;gap:8px;margin:6px 0}
+.nf-row .lbl{width:64px;font-size:12px;color:#ddd}
+.nf-row button{flex:1;padding:8px;border:none;border-radius:8px;background:#2a2a38;color:#fff;font-size:12px}
+.nf-row button.ir{background:#d4af37;color:#111;font-weight:700}
+.nf-actions{display:flex;gap:8px;margin-top:10px}
+.nf-actions button{flex:1;padding:10px;border:none;border-radius:10px;font-weight:700}
+#nf-regen{background:#333;color:#fff} #nf-ingresar{background:#e50914;color:#fff}
+.nt-note{font-size:11px;color:#999;margin-top:8px;line-height:1.3}
+</style>
+</head><body>
+<div class="premium-container">
+  <div class="premium-header">
+    <div class="premium-title"><span class="premium-text">PREMIUM</span><div class="id-wrapper"><span class="id-text">ID</span></div></div>
+    <div class="creator-subtitle">ACCESO GRATUITO</div>
+  </div>
+  <div class="platforms-grid">
+    <div class="platform-card netflix" data-platform="netflix" title="Netflix"><div class="platform-icon"><img src="https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/netflix.svg" alt="Netflix"></div></div>
+    <div class="platform-card crunchyroll" data-platform="crunchyroll" title="Crunchyroll"><div class="platform-icon"><img src="https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/crunchyroll.svg" alt="Crunchyroll"></div></div>
+    <div class="platform-card prime" data-platform="prime" title="Prime Video"><div class="platform-icon"><img src="https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/primevideo.svg" alt="Prime Video"></div></div>
+    <div class="platform-card paramount" data-platform="paramount" title="Paramount+"><div class="platform-icon"><img src="https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/paramountplus.svg" alt="Paramount+"></div></div>
+    <div class="platform-card viki" data-platform="viki" title="Viki"><div class="platform-icon"><img src="https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/rakuten.svg" alt="Viki"></div></div>
+    <div class="platform-card atresplayer" data-platform="atresplayer" title="AtresPlayer"><div class="platform-icon"><img src="https://proicons.com/icon/100604.svg" alt="AtresPlayer"></div></div>
+    <div class="platform-card hbomax" data-platform="hbomax" title="HBO Max"><div class="platform-icon"><img src="https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/hbomax.svg" alt="HBO Max"></div></div>
+    <div class="platform-card appletv" data-platform="appletv" title="Apple TV"><div class="platform-icon" style="font-size:26px;color:#888">?</div></div>
+    <div class="platform-card hidive" data-platform="hidive" title="HiDive"><div class="platform-icon hidive-text-logo"><span class="hidive-hi">HI</span><span class="hidive-dive">DIVE</span></div></div>
+    <div class="platform-card disney" data-platform="disney" title="Disney+"><div class="platform-icon"><img src="icons/disney.svg" alt="Disney+"></div></div>
+  </div>
+  <div id="status-message" class="status-message"></div>
+
+  <div id="netflix-panel" class="netflix-panel hidden">
+    <h3>Netflix - Tokens</h3>
+    <div id="nf-status" class="nf-status"></div>
+    <div id="nf-tokens" class="hidden">
+      <div class="nf-row" data-k="phone"><span class="lbl">Tel?fono</span><button class="cp" data-k="phone">Copiar</button><button class="ir" data-k="phone">Abrir</button></div>
+      <div class="nf-row" data-k="desktop"><span class="lbl">Desktop</span><button class="cp" data-k="desktop">Copiar</button><button class="ir" data-k="desktop">Abrir</button></div>
+      <div class="nf-row" data-k="tv"><span class="lbl">TV</span><button class="cp" data-k="tv">Copiar</button><button class="ir" data-k="tv">Abrir</button></div>
+    </div>
+    <div class="nf-actions">
+      <button id="nf-regen">Regenerar</button>
+      <button id="nf-ingresar">Ingresar web</button>
+    </div>
+    <div class="nt-note">Nota: si un token falla, puede ser por regi?n/cuenta. Prueba regenerar u otra cuenta.</div>
+  </div>
+
+  <div class="links-buttons">
+    <a href="https://premium-id.jimdosite.com" target="_blank" class="link-btn web">Web</a>
+    <a href="https://telegram.me/cuentaspremiumid" target="_blank" class="link-btn telegram">Telegram</a>
+  </div>
+  <div class="premium-footer"><span class="version">v15.1 iOS</span></div>
+</div>
+<script>
+const platforms={netflix:'Netflix',crunchyroll:'Crunchyroll',prime:'Prime Video',paramount:'Paramount+',viki:'Rakuten Viki',atresplayer:'AtresPlayer',hbomax:'HBO Max',appletv:'Apple TV',hidive:'HiDive',disney:'Disney+'};
+const statusDiv=document.getElementById('status-message');
+const nfPanel=document.getElementById('netflix-panel');
+const nfStatus=document.getElementById('nf-status');
+const nfTokensEl=document.getElementById('nf-tokens');
+let pendingNetflix=null, nfTokens=null, nfGenerating=false;
+
+function showMessage(msg,type='info',ms=2500){statusDiv.textContent=msg;statusDiv.style.color=type==='error'?'#FF5252':type==='success'?'#4CAF50':'#B8A87A'; if(ms) setTimeout(()=>{if(statusDiv.textContent===msg)statusDiv.textContent='';},ms);} 
+window.__nativeStatus=(msg,ok)=>showMessage(msg,ok?'success':'error',3000);
+function nativePost(obj){try{window.webkit.messageHandlers.native.postMessage(obj);}catch(e){}}
+function jsCopy(t){try{navigator.clipboard.writeText(t);}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();}}
+
+function readClipboard(){return new Promise(res=>{window.__cb=res; nativePost({action:'readClipboard',cb:'window.__cbResolve'}); setTimeout(()=>res(''),800);});}
+window.__cbResolve=(t)=>{if(window.__cb){window.__cb(t);window.__cb=null;}};
+async function handleClipboard(auto){const text=await readClipboard(); if(!text||!text.startsWith('premium_id:')){if(!auto) showMessage('? No hay c?digo v?lido en el portapapeles','error',3000); return null;} return text;}
+
+function setNfStatus(text,type=''){nfStatus.textContent=text; nfStatus.className='nf-status '+(type||'');}
+function showNetflix(code){pendingNetflix=code; nfPanel.classList.remove('hidden'); nfTokensEl.classList.add('hidden'); setNfStatus('Generando tokens...',''); genNfTokens(code);}
+function hideNetflix(){nfPanel.classList.add('hidden'); pendingNetflix=null;}
+
+function genNfTokens(code){
+  if(nfGenerating) return; nfGenerating=true; setNfStatus('Generando tokens...','');
+  window.__nfCb=(jsonStr)=>{ nfGenerating=false; let r={}; try{r=JSON.parse(jsonStr)}catch(e){r={ok:false,error:'Respuesta inv?lida'}}; 
+    if(!r.ok){ setNfStatus('? '+(r.error||'Error al generar tokens'),'err'); return; }
+    nfTokens=r.tokens||{}; nfTokensEl.classList.remove('hidden'); const exp=r.expires?new Date(Number(r.expires)).toLocaleString():'';
+    setNfStatus(exp?('Tokens listos ? - expira: '+exp):'Tokens listos ?','ok');
+  };
+  nativePost({action:'genNetflixTokens', code, cb:'window.__nfCb'});
+}
+
+async function restore(platform){
+  const text=await handleClipboard(false); if(!text) return;
+  const parts=text.split(':'); const codePlatform=parts[1];
+  if(codePlatform!==platform){showMessage(`?? El c?digo es para ${platforms[codePlatform]||codePlatform}`,'warning',3000); return;}
+  const encryptedData=parts.slice(4).join(':');
+  if(platform==='netflix'){ showNetflix(text); return; }
+  hideNetflix();
+  showMessage(`Restaurando ${platforms[platform]}...`,'info',3000);
+  nativePost({action:'restoreSession',platform,encryptedData});
+}
+
+document.querySelectorAll('.platform-card').forEach(c=>c.addEventListener('click',()=>restore(c.dataset.platform)));
+document.getElementById('nf-regen').addEventListener('click',()=>{ if(pendingNetflix) genNfTokens(pendingNetflix); });
+document.getElementById('nf-ingresar').addEventListener('click',()=>{ if(!pendingNetflix) return; const parts=pendingNetflix.split(':'); const encryptedData=parts.slice(4).join(':'); nativePost({action:'restoreSession',platform:'netflix',encryptedData}); });
+nfTokensEl.addEventListener('click',(e)=>{ const b=e.target.closest('button'); if(!b||!nfTokens) return; const k=b.dataset.k; const url=nfTokens[k]; if(!url) return; if(b.classList.contains('ir')){ nativePost({action:'openUrl',url}); } else { jsCopy(url); b.textContent='?'; setTimeout(()=>b.textContent='Copiar',1200); } });
+
+window.__nativeCheckClipboard=async()=>{const t=await handleClipboard(true); if(t){const p=t.split(':')[1]; if(platforms[p]) showMessage(`C?digo detectado para ${platforms[p]}. Toca el logo para restaurar.`,'info',2500);}};
+setTimeout(window.__nativeCheckClipboard,500);
+</script>
+</body></html>
