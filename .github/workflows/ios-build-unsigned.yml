@@ -1,4 +1,4 @@
-name: iOS Build IPA (unsigned)
+name: iOS Build IPA (unsigned + adhoc)
 on:
   workflow_dispatch:
   push:
@@ -7,7 +7,7 @@ on:
       - '.github/workflows/ios-build-unsigned.yml'
 
 jobs:
-  build-unsigned-ipa:
+  build-ipa:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,50 +28,106 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             BUILD_DIR=build clean build
 
-      - name: Preparar y empaquetar IPA
+      - name: Verificar estructura del bundle (sin carpeta "Resources")
         working-directory: PremiumID-iOS
         run: |
           set -euo pipefail
           APP="build/Release-iphoneos/PremiumIDiOS.app"
           PL="$APP/Info.plist"
 
-          # 1) limpiar basura que no debe ir en el bundle
-          find "$APP" -name '.DS_Store' -delete
-          find "$APP" -name '__MACOSX' -prune -exec rm -rf {} +
-          rm -f "$APP/Web/README.md"
-          xattr -cr "$APP"
-          rm -rf "$APP/_CodeSignature"
+          echo "== Contenido de nivel superior del bundle =="
+          find "$APP" -maxdepth 1 -mindepth 1 -exec basename {} \; | sort
 
-          # 2) Info.plist en XML y sin variables sin resolver
+          # iOS/codesign trata una carpeta de nivel superior llamada "Resources"
+          # (sin importar mayusculas/minusculas) como el "Resources/" de un bundle
+          # estilo macOS. codesign la sella con reglas de "envoltorio" (rules2 con
+          # "^Resources/" + "^[^/]+$ -> nested") en vez de las reglas planas que
+          # usan los .app de iOS, e installd rechaza ese bundle con
+          # "Failed to get bundle ID ... Missing bundle ID" (IXErrorDomain Code=13),
+          # el mismo error que estamos viendo. Si esto vuelve a aparecer, hay que
+          # renombrar o mover la carpeta, nunca dejarla llamarse "Resources".
+          BAD=$(find "$APP" -maxdepth 1 -mindepth 1 -type d -iname "resources" || true)
+          if [ -n "$BAD" ]; then
+            echo "ERROR: carpeta de nivel superior llamada 'Resources' detectada: $BAD"
+            echo "Esto es lo que rompe la instalacion via Sideloadly. Debe eliminarse o renombrarse."
+            exit 1
+          fi
+          echo "OK: no hay ninguna carpeta 'Resources' de nivel superior en el bundle"
+
           plutil -convert xml1 "$PL"
           plutil -lint "$PL"
           if grep -q '\$(' "$PL"; then echo "ERROR: variables sin resolver en Info.plist"; cat "$PL"; exit 1; fi
+          python3 -c "open('$PL','rb').read().decode('ascii')" || { echo "ERROR: Info.plist tiene caracteres no-ASCII"; exit 1; }
+
           for k in CFBundleIdentifier CFBundleExecutable CFBundleName CFBundleShortVersionString CFBundleVersion CFBundlePackageType; do
             v=$(/usr/libexec/PlistBuddy -c "Print :$k" "$PL"); echo "$k = $v"; [ -n "$v" ]
           done
-
-          # 3) el ejecutable debe existir, ser arm64 y coincidir con CFBundleExecutable
           EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PL")
           test -f "$APP/$EXE"
           lipo -info "$APP/$EXE"
-          file "$APP/$EXE"
 
-          # 4) empaquetar: Payload en la raiz, sin atributos extendidos
+      - name: Empaquetar IPA sin firma
+        working-directory: PremiumID-iOS
+        run: |
+          set -euo pipefail
+          APP="build/Release-iphoneos/PremiumIDiOS.app"
+          find "$APP" -name '.DS_Store' -delete
+          xattr -cr "$APP"
+          rm -rf "$APP/_CodeSignature"
+
           rm -rf ../output && mkdir -p ../output/Payload
           ditto --norsrc --noextattr --noqtn "$APP" ../output/Payload/PremiumIDiOS.app
           cd ../output
           zip -qry -X PremiumIDiOS-unsigned.ipa Payload
-
-          # 5) verificacion: re-extraer el IPA y leer el bundle ID desde ahi
-          rm -rf /tmp/verify && mkdir /tmp/verify && unzip -q PremiumIDiOS-unsigned.ipa -d /tmp/verify
-          test "$(ls /tmp/verify/Payload | wc -l | tr -d ' ')" = "1"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" /tmp/verify/Payload/PremiumIDiOS.app/Info.plist
-          head -c 6 /tmp/verify/Payload/PremiumIDiOS.app/Info.plist; echo
-          unzip -l PremiumIDiOS-unsigned.ipa | head -30
           shasum -a 256 PremiumIDiOS-unsigned.ipa
+
+      - name: Firmar ad-hoc y probar el sellado de recursos (prueba de regresion)
+        run: |
+          set -euo pipefail
+          cd output
+          rm -rf adhoc && mkdir -p adhoc/Payload
+          ditto --norsrc --noextattr --noqtn Payload/PremiumIDiOS.app adhoc/Payload/PremiumIDiOS.app
+          APP="adhoc/Payload/PremiumIDiOS.app"
+
+          codesign --force --sign - --timestamp=none "$APP"
+          echo "== Resumen del sellado =="
+          codesign -dvvv "$APP" 2>&1 | grep -E "Sealed Resources|Identifier=|TeamIdentifier=" || true
+
+          # Esta es la prueba directa de la causa raiz: si el CodeResources sellado
+          # por codesign contiene una regla de tipo "Resources/", es el envoltorio
+          # estilo macOS que iOS rechaza. Con la carpeta Resources/ ya fuera del
+          # bundle, esto debe salir limpio.
+          CR="$APP/_CodeSignature/CodeResources"
+          plutil -convert xml1 -o /tmp/coderes.xml "$CR"
+          if grep -qE '>\^?Resources/' /tmp/coderes.xml; then
+            echo "ERROR: el sellado uso reglas de envoltorio de recursos estilo macOS (Resources/)."
+            echo "iOS installd rechaza este bundle con 'Missing bundle ID'. Revisa si reaparecio una carpeta Resources/."
+            grep -B3 -A1 "Resources/" /tmp/coderes.xml
+            exit 1
+          fi
+          echo "OK: reglas de recursos planas, sin envoltorio Resources/"
+
+          (cd adhoc && zip -qry -X ../PremiumIDiOS-adhoc.ipa Payload)
+          shasum -a 256 PremiumIDiOS-adhoc.ipa
+
+      - name: Verificar los dos IPAs ya empaquetados
+        run: |
+          set -euo pipefail
+          cd output
+          for f in PremiumIDiOS-unsigned.ipa PremiumIDiOS-adhoc.ipa; do
+            echo "== $f =="
+            d=$(mktemp -d); unzip -q "$f" -d "$d"
+            test "$(ls "$d/Payload" | wc -l | tr -d ' ')" = "1"
+            BAD=$(find "$d/Payload/PremiumIDiOS.app" -maxdepth 1 -mindepth 1 -type d -iname "resources" || true)
+            if [ -n "$BAD" ]; then echo "ERROR: Resources/ dentro del IPA empaquetado: $BAD"; exit 1; fi
+            /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$d/Payload/PremiumIDiOS.app/Info.plist"
+            head -c 5 "$d/Payload/PremiumIDiOS.app/Info.plist"; echo
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PremiumIDiOS-unsigned-ipa-${{ github.run_number }}
-          path: output/PremiumIDiOS-unsigned.ipa
+          name: PremiumIDiOS-ipas-${{ github.run_number }}
+          path: |
+            output/PremiumIDiOS-unsigned.ipa
+            output/PremiumIDiOS-adhoc.ipa
           if-no-files-found: error
