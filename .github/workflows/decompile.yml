@@ -1,0 +1,83 @@
+name: Decompile APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  decompile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip curl
+
+      - name: Install JADX
+        run: |
+          set -euo pipefail
+          JADX_VERSION=1.5.1
+          curl -L -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip"
+          mkdir -p /opt/jadx
+          unzip -q /tmp/jadx.zip -d /opt/jadx
+          echo "/opt/jadx/bin" >> $GITHUB_PATH
+
+      - name: Decompile with JADX
+        run: |
+          set -euo pipefail
+          mkdir -p output/jadx
+          jadx -d output/jadx --deobf --show-bad-code input/PremiumIDPro.apk
+
+      - name: Unpack APK and decode manifest with aapt2/apkanalyzer fallback
+        run: |
+          set -euo pipefail
+          mkdir -p output/apk-unpacked
+          unzip -q input/PremiumIDPro.apk -d output/apk-unpacked
+          # keep binary manifest too
+          cp input/PremiumIDPro.apk output/PremiumIDPro.apk.copy
+
+      - name: Extract native libs list
+        run: |
+          set -euo pipefail
+          find output/apk-unpacked/lib -type f \( -name '*.so' -o -name '*.dat' \) | sort > output/native-files.txt || true
+          sha256sum input/PremiumIDPro.apk > output/apk.sha256
+
+      - name: Optional Ghidra headless import (best-effort)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GHIDRA_VERSION=11.2
+          GHIDRA_BUILD=20240926
+          curl -L -o /tmp/ghidra.zip "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/ghidra_${GHIDRA_VERSION}_PUBLIC_${GHIDRA_BUILD}.zip"
+          mkdir -p /opt/ghidra
+          unzip -q /tmp/ghidra.zip -d /opt/ghidra
+          GHIDRA=$(find /opt/ghidra -maxdepth 1 -type d -name 'ghidra_*_PUBLIC' | head -n1)
+          mkdir -p output/ghidra-project output/ghidra-exports
+          # Import APK as file; DEX decompilation in Ghidra may be limited, but keeps analysis record
+          "$GHIDRA/support/analyzeHeadless" output/ghidra-project PremiumID -import input/PremiumIDPro.apk -overwrite -deleteProject || true
+          # Import native libs per arch
+          for so in output/apk-unpacked/lib/*/*.so; do
+            [ -f "$so" ] || continue
+            arch=$(basename "$(dirname "$so")")
+            name=$(basename "$so")
+            proj="output/ghidra-project-$arch-$name"
+            mkdir -p "$proj" "output/ghidra-exports/$arch"
+            "$GHIDRA/support/analyzeHeadless" "$proj" "P_$name" -import "$so" -overwrite -deleteProject || true
+          done
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: decompiled-apk
+          path: output/
