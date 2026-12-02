@@ -62,6 +62,11 @@ jobs:
             exit 1
           fi
 
+          # Convert to XML for better compatibility with Sideloadly/Windows signing tools
+          plutil -convert xml1 "$APP_PATH/Info.plist"
+          echo "== Info.plist format after conversion =="
+          head -2 "$APP_PATH/Info.plist"
+
           mkdir -p ../output/Payload
           cp -R "$APP_PATH" ../output/Payload/
           cd ../output
