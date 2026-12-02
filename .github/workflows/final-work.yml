@@ -1,10 +1,10 @@
-name: iOS Build IPA (unsigned + adhoc)
+name: final work
 on:
   workflow_dispatch:
   push:
     paths:
       - 'PremiumID-iOS/**'
-      - '.github/workflows/ios-build-unsigned.yml'
+      - '.github/workflows/final-work.yml'
 
 jobs:
   build-ipa:
