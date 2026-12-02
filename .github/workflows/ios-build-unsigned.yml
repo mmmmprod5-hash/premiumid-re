@@ -41,11 +41,34 @@ jobs:
             exit 1
           fi
 
+          echo "== App bundle contents =="
+          find "$APP_PATH" -maxdepth 2 -type f | sort
+          echo "== Info.plist =="
+          if [ -f "$APP_PATH/Info.plist" ]; then
+            plutil -lint "$APP_PATH/Info.plist" || true
+            /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist" || echo "MISSING_CFBundleIdentifier"
+            /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist" || true
+            /usr/libexec/PlistBuddy -c "Print :CFBundleName" "$APP_PATH/Info.plist" || true
+            /usr/libexec/PlistBuddy -c "Print :CFBundlePackageType" "$APP_PATH/Info.plist" || true
+            /usr/libexec/PlistBuddy -c "Print" "$APP_PATH/Info.plist" | head -120 || true
+          else
+            echo "MISSING Info.plist in app bundle"
+            exit 1
+          fi
+
+          BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist" 2>/dev/null || true)
+          if [ -z "$BID" ]; then
+            echo "ERROR: CFBundleIdentifier missing in built app"
+            exit 1
+          fi
+
           mkdir -p ../output/Payload
           cp -R "$APP_PATH" ../output/Payload/
           cd ../output
           zip -qry PremiumIDiOS-unsigned.ipa Payload
           ditto -ck --sequesterRsrc --keepParent Payload/PremiumIDiOS.app PremiumIDiOS-unsigned.app.zip
+          echo "== IPA contents =="
+          unzip -l PremiumIDiOS-unsigned.ipa | head -40
           ls -la
 
       - name: Upload unsigned IPA artifact
