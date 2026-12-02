@@ -1,4 +1,4 @@
-﻿name: iOS Build IPA (unsigned)
+name: iOS Build IPA (unsigned)
 on:
   workflow_dispatch:
   push:
@@ -6,19 +6,16 @@ on:
       - 'PremiumID-iOS/**'
       - '.github/workflows/ios-build-unsigned.yml'
 
-# Genera un .ipa SIN FIRMA (Payload/*.app). No instalable en iPhone real sin firma.
-# Para firma: agregar certificados/provisioning como GitHub Secrets y usar exportArchive.
-
 jobs:
   build-unsigned-ipa:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
+      - name: Xcode version
         run: xcodebuild -version
 
-      - name: Build unsigned .app
+      - name: Build .app (sin firma)
         working-directory: PremiumID-iOS
         run: |
           set -euo pipefail
@@ -28,59 +25,53 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            BUILD_DIR=build \
-            clean build
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            BUILD_DIR=build clean build
 
-          APP_PATH="build/Release-iphoneos/PremiumIDiOS.app"
-          if [ ! -d "$APP_PATH" ]; then
-            echo "App not found at $APP_PATH"
-            find build -name '*.app' -maxdepth 4 -type d || true
-            exit 1
-          fi
+      - name: Preparar y empaquetar IPA
+        working-directory: PremiumID-iOS
+        run: |
+          set -euo pipefail
+          APP="build/Release-iphoneos/PremiumIDiOS.app"
+          PL="$APP/Info.plist"
 
-          echo "== App bundle contents =="
-          find "$APP_PATH" -maxdepth 2 -type f | sort
-          echo "== Info.plist =="
-          if [ -f "$APP_PATH/Info.plist" ]; then
-            plutil -lint "$APP_PATH/Info.plist" || true
-            /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist" || echo "MISSING_CFBundleIdentifier"
-            /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP_PATH/Info.plist" || true
-            /usr/libexec/PlistBuddy -c "Print :CFBundleName" "$APP_PATH/Info.plist" || true
-            /usr/libexec/PlistBuddy -c "Print :CFBundlePackageType" "$APP_PATH/Info.plist" || true
-            /usr/libexec/PlistBuddy -c "Print" "$APP_PATH/Info.plist" | head -120 || true
-          else
-            echo "MISSING Info.plist in app bundle"
-            exit 1
-          fi
+          # 1) limpiar basura que no debe ir en el bundle
+          find "$APP" -name '.DS_Store' -delete
+          find "$APP" -name '__MACOSX' -prune -exec rm -rf {} +
+          rm -f "$APP/Web/README.md"
+          xattr -cr "$APP"
+          rm -rf "$APP/_CodeSignature"
 
-          BID=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist" 2>/dev/null || true)
-          if [ -z "$BID" ]; then
-            echo "ERROR: CFBundleIdentifier missing in built app"
-            exit 1
-          fi
+          # 2) Info.plist en XML y sin variables sin resolver
+          plutil -convert xml1 "$PL"
+          plutil -lint "$PL"
+          if grep -q '\$(' "$PL"; then echo "ERROR: variables sin resolver en Info.plist"; cat "$PL"; exit 1; fi
+          for k in CFBundleIdentifier CFBundleExecutable CFBundleName CFBundleShortVersionString CFBundleVersion CFBundlePackageType; do
+            v=$(/usr/libexec/PlistBuddy -c "Print :$k" "$PL"); echo "$k = $v"; [ -n "$v" ]
+          done
 
-          # Convert to XML for better compatibility with Sideloadly/Windows signing tools
-          plutil -convert xml1 "$APP_PATH/Info.plist"
-          echo "== Info.plist format after conversion =="
-          head -2 "$APP_PATH/Info.plist"
+          # 3) el ejecutable debe existir, ser arm64 y coincidir con CFBundleExecutable
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$PL")
+          test -f "$APP/$EXE"
+          lipo -info "$APP/$EXE"
+          file "$APP/$EXE"
 
-          mkdir -p ../output/Payload
-          cp -R "$APP_PATH" ../output/Payload/
+          # 4) empaquetar: Payload en la raiz, sin atributos extendidos
+          rm -rf ../output && mkdir -p ../output/Payload
+          ditto --norsrc --noextattr --noqtn "$APP" ../output/Payload/PremiumIDiOS.app
           cd ../output
-          zip -qry PremiumIDiOS-unsigned.ipa Payload
-          ditto -ck --sequesterRsrc --keepParent Payload/PremiumIDiOS.app PremiumIDiOS-unsigned.app.zip
-          echo "== IPA contents =="
-          unzip -l PremiumIDiOS-unsigned.ipa | head -40
-          ls -la
+          zip -qry -X PremiumIDiOS-unsigned.ipa Payload
 
-      - name: Upload unsigned IPA artifact
-        uses: actions/upload-artifact@v4
+          # 5) verificacion: re-extraer el IPA y leer el bundle ID desde ahi
+          rm -rf /tmp/verify && mkdir /tmp/verify && unzip -q PremiumIDiOS-unsigned.ipa -d /tmp/verify
+          test "$(ls /tmp/verify/Payload | wc -l | tr -d ' ')" = "1"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" /tmp/verify/Payload/PremiumIDiOS.app/Info.plist
+          head -c 6 /tmp/verify/Payload/PremiumIDiOS.app/Info.plist; echo
+          unzip -l PremiumIDiOS-unsigned.ipa | head -30
+          shasum -a 256 PremiumIDiOS-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: PremiumIDiOS-unsigned-ipa
-          path: |
-            output/PremiumIDiOS-unsigned.ipa
-            output/PremiumIDiOS-unsigned.app.zip
+          name: PremiumIDiOS-unsigned-ipa-${{ github.run_number }}
+          path: output/PremiumIDiOS-unsigned.ipa
           if-no-files-found: error
